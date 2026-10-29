@@ -1,0 +1,45 @@
+// ============================================================================
+// VAO_rubik_cube
+//
+// Every cubito IS one VAO that has its VBO (the vertices) and its EBO (the indices) bound to it.
+//
+// New compared with basic_rubik_cube:
+//
+//   Index_Buffer             the EBO: indices that say which vertices form each
+//                            triangle / each edge, so a face costs 4 vertices
+//                            instead of 6                          (Buffers.hpp)
+//   Vertex_Array::attach_indices / draw_elements
+//                            the VAO also remembers its EBO        (Buffers.hpp)
+//   Mat4, mat4_look_at, mat4_perspective, mat4_translate
+//                            replace our own Matriz4 class         (Mat4.hpp)
+//   Program::set_uniform     _cpp.hpp
+//   a second Program         draws the black outline of every cubito
+//
+// 1) THE DATA STRUCTURE OF THE CUBE
+//
+//        Cubo ------ has 26 ------> Cubito
+//                                     |- lx, ly, lz       logical position, each one in {-1, 0, 1}
+//                                     |- coloresCara[6]   color of each face: +X -X +Y -Y +Z -Z
+//                                     `- vao + vbo + ebo   its geometry, in the GPU:
+//                                          vbo: 24 vertices (4 per face), each with a position and a color
+//                                          ebo: [ 36 triangle indices | 48 outline indices ]
+//
+//    A face has color only if it looks OUTWARD from the big cube (x == 1 is the
+//    right face, and so on); the faces that look inward are black.
+//    The 27th position, (0, 0, 0), is the invisible core: it is not built.
+//
+// 2) HOW THE PROGRAM TALKS TO THE SHADERS
+//
+//    vertex.glsl + fragment.glsl         --Program::attach()--> programa_ptr (the faces)
+//    vertex.glsl + fragment_border.glsl  --Program::attach()--> programa_borde_ptr (the outline)
+//
+//    per VERTEX (attributes; they travel VBO -> VAO -> vertex shader):
+//        location 0   a_pos     <-  Vertex::pos
+//        location 1   a_color   <-  Vertex::color
+//    per DRAW CALL (uniforms; one value for all the vertices of the call):
+//        u_mvp    = projection * view * model     (both programs)
+//        u_color  = the outline color             (outline program only)
+//    see Cubito::dibujar()
+//
+// Controls: the four arrow keys orbit the camera around the cube. Esc quits.
+// ============================================================================
