@@ -18,6 +18,7 @@
 #add_subdirectory( max_opengl_supported )
 add_subdirectory( basic_rubik_cube )
 add_subdirectory( VAO_rubik_cube )
+add_subdirectory( rubik_cube_002 )
 
 
 #add_subdirectory( Rasterization_visualization )
