@@ -21,6 +21,7 @@ add_subdirectory( VAO_rubik_cube )
 add_subdirectory( rubik_cube_002 )
 add_subdirectory( rubik_cube_003_raw_messa )
 add_subdirectory( rubik_cube_003 )
+add_subdirectory( rubik_cube_004_raw )
 
 
 #add_subdirectory( Rasterization_visualization )
