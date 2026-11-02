@@ -25,13 +25,20 @@ Everything below was checked against the real code (section 9 says how).
   the answer (`Cubie::sticker_looking`).
 - The drawing uses the same two things, so what you see and what the solver is told cannot disagree.
 
-```
-              what a move touches                    what a move never touches
-   ┌──────────────────────────────────────┐   ┌──────────────────────────────────────┐
-   │ x, y, z        (the permutation)     │   │ stickers[6]   (the colors)           │
-   │ orientation    (how it is turned)    │   │ home_x/y/z    (where it started)     │
-   └──────────────────────────────────────┘   │ the mesh on the GPU (24 vertices)    │
-                                              └──────────────────────────────────────┘
+```mermaid
+flowchart LR
+    cubie["Cubie"]
+    subgraph changes["A move changes"]
+        pos["x, y, z<br/>the permutation"]
+        ori["orientation<br/>how it is turned"]
+    end
+    subgraph fixed["A move never changes"]
+        col["stickers[6]<br/>the colors"]
+        home["home_x, home_y, home_z<br/>where it started"]
+        mesh["the mesh on the GPU<br/>24 vertices"]
+    end
+    cubie --> changes
+    cubie --> fixed
 ```
 
 ---
@@ -58,16 +65,42 @@ From the glossary: **cube**, **cubie**, **sticker** (facelet), **face**, **layer
 
 ### 3.1 What is stored
 
+```mermaid
+classDiagram
+    class Cube {
+        -cubies_ 26 unique_ptr of Cubie
+        +apply(move)
+        +reset()
+        +cubie_at(x, y, z) Cubie
+        +to_facelets() string
+        +is_solved() bool
+        +draw(...)
+    }
+    class Cubie {
+        +int x
+        +int y
+        +int z
+        +Mat4 orientation
+        +int home_x
+        +int home_y
+        +int home_z
+        +stickers 6 colors
+        -vao_ vbo_ ebo_
+        +sticker_looking(world_face) Vec3
+        +is_in_layer(move) bool
+        +go_home()
+        +draw(...)
+    }
+    Cube "1" *-- "26" Cubie : owns
 ```
-Cube
- └─ cubies_ : 26 x Cubie                      (std::vector<std::unique_ptr<Cubie>>)
-      Cubie
-        int  x, y, z          in {-1, 0, 1}       WHERE          changes with a move
-        Mat4 orientation      entries 0, 1, -1    HOW TURNED     changes with a move
-        const int home_x/y/z                       where it began never changes
-        const std::array<Vec3, 6> stickers         WHICH COLORS   never changes
-        Vertex_Array vao_; Buffer vbo_; Index_Buffer ebo_         the mesh, colors baked in; never changes
-```
+
+| field of `Cubie` | what it is | changes with a move? |
+|------------------|-----------|----------------------|
+| `x, y, z` | WHERE the cubie is, each in {-1, 0, 1} | **yes** |
+| `orientation` | HOW it is turned, a matrix of 0, 1, -1 | **yes** |
+| `home_x, home_y, home_z` | where it began (for `reset`) | no |
+| `stickers` | WHICH COLORS, 6 `Vec3` (`const std::array<Vec3, 6>`) | no |
+| `vao_`, `vbo_`, `ebo_` | the mesh, colors baked in | no |
 
 The **state** (glossary) is only `x, y, z` and `orientation` of the 26 cubies. `stickers` and the mesh are constants of a
 cubie, like its serial number.
@@ -94,17 +127,22 @@ pointing + or -" into an index with `2*k` or `2*k+1`.
 `Cubie::stickers[i]` uses **the same six names, but in the cubie's own axes**. `stickers[face::UP]` is the color of the face
 that looked up *when the cubie was at home*. After the cubie has been turned, that face may look anywhere.
 
-```
-   A cubie at home: its own axes are the world axes      The same cubie after R (a quarter turn about +X, clockwise
-                                                         seen from the right). Its own axes went along with it:
-        own +Y (looks UP: white)
-           ^                                                  own +Z (now looks UP)
-           |                                                     ^    ^ own +Y (now looks BACK, away from you: white)
-           |                                                     |   /
-           +----------> own +X (looks RIGHT: red)                |  /
-          /                                                      | /
-         v                                                       +----------> own +X (still looks RIGHT: red)
-   own +Z (looks FRONT: green, towards you)
+Each arrow reads "own axis -> the world face it looks at". Drawn for the corner cubie at (1, 1, 1), which has all three colors,
+before and after `R` (a quarter turn about +X, clockwise seen from the right): its own axes go along with it.
+
+```mermaid
+flowchart LR
+    subgraph before["Corner at home"]
+        hx["own +X"] --> hr["looks RIGHT: red"]
+        hy["own +Y"] --> hu["looks UP: white"]
+        hz["own +Z"] --> hf["looks FRONT: green"]
+    end
+    subgraph after["After R"]
+        ax["own +X"] --> ar["looks RIGHT: red"]
+        ay["own +Y"] --> ab["looks BACK: white"]
+        az["own +Z"] --> au["looks UP: green"]
+    end
+    before -- "turn R" --> after
 ```
 
 ### 3.3 Which stickers a cubie gets
@@ -189,9 +227,15 @@ With the correct one the white sticker (own Y, column 1) points to world (1, 0, 
 While a layer turns, the **data does not change at all**. Only the drawing does (`Cubie::draw`):
 
 ```
-model = layer_rotation  *  translate(position)  *  orientation      (read right to left, as GLSL does)
-        3. swing with     2. carry to its        1. turn in place
-           the layer         place in the cube
+model = layer_rotation * translate(position) * orientation      (a product is read right to left, as GLSL does)
+```
+
+```mermaid
+flowchart LR
+    v["a corner of the cubie<br/>in its own axes"] --> o["1. orientation<br/>turn in place"]
+    o --> t["2. translate(position)<br/>carry to its place in the cube"]
+    t --> l["3. layer_rotation<br/>swing with the layer"]
+    l --> w["place in the world"]
 ```
 
 `layer_rotation` is `mat4_rotate(axis, angle)`, with the angle growing linearly from 0 to +-90 degrees
@@ -201,11 +245,11 @@ When the animation reaches 90 degrees, `update()` calls `Cube::apply` **in the s
 model matrix must equal the old one at 90 degrees. It does, because `G` is a rotation about the origin and
 `G * translate(p) = translate(G p) * G`:
 
-```
- before the commit:  G * translate(p) * O          (animation finished, data untouched)
- after the commit :  translate(G p) * (G * O)      (data: position G p, orientation G O)
-                     ---------------------------
-          equal, because  G * translate(p) = translate(G p) * G
+```mermaid
+flowchart TB
+    before["Before the commit<br/>animation finished, data untouched<br/>G · translate(p) · O"]
+    after["After the commit<br/>data: position G·p, orientation G·O<br/>translate(G·p) · (G·O)"]
+    before -- "equal, because G · translate(p) = translate(G·p) · G" --> after
 ```
 
 For the edge cubie `p = (1, 1, 0)` and `G` = the turn of `xpc`: `G p = (1, 0, -1)`, which is the new position in section 5.
@@ -228,6 +272,14 @@ Question: *what color is the sticker of this cubie that looks towards world dire
 
 This is "write n in the cubie's own axes", i.e. multiply n by the inverse of O, and for a rotation the inverse is the
 transpose. That is why the code takes dot products with the **columns**.
+
+```mermaid
+flowchart LR
+    q["Which color looks UP<br/>at position (1, 1, 0)?"] --> find["cubie_at(1, 1, 0)<br/>the cubie that is there"]
+    find --> cols["its orientation: where does<br/>each own axis point?<br/>(the columns)"]
+    cols --> own["the own axis that points along UP<br/>tells which own face looks UP"]
+    own --> color["stickers[that own face]<br/>is the color"]
+```
 
 ### 5.2 One edge cubie through two moves
 
@@ -258,11 +310,10 @@ Physical check: the white sticker was on top of the right-hand edge. `R` swings 
 now looks BACK. Then `E'` (the middle layer, clockwise seen from above) carries what is at the back-right to the front-right,
 and what looked BACK now looks RIGHT: white looks RIGHT, and red, which looked RIGHT, now looks FRONT. The table says exactly that.
 
-```
- solved                 after xpc                 after xpc, ymc
-   UP: white              BACK: white               RIGHT: white
- RIGHT: red             RIGHT: red                  FRONT: red
- at (1, 1, 0)           at (1, 0,-1)                at (1, 0, 1)
+```mermaid
+flowchart LR
+    s0["solved<br/>at (1, 1, 0)<br/>white looks UP<br/>red looks RIGHT"] -- "xpc (R)" --> s1["after xpc<br/>at (1, 0, -1)<br/>white looks BACK<br/>red looks RIGHT"]
+    s1 -- "ymc (E')" --> s2["after xpc, ymc<br/>at (1, 0, 1)<br/>white looks RIGHT<br/>red looks FRONT"]
 ```
 
 Nobody copied a color. Two integers and a matrix changed.
@@ -300,12 +351,11 @@ The solver wants 54 letters in the order **U R F D L B**, nine per face, row by 
 A color is turned into a letter by comparing it with the **current** centers. Reason: `M`, `E` and `S` move the centers. After
 one `xmcc` (M) the UP center is blue, the FRONT center white, the DOWN center green and the BACK center yellow, and the 54 letters are
 
-```
- UP     RIGHT     FRONT    DOWN     LEFT      BACK
- FUF    RRR       DFD      BDB      LLL       UBU
- FUF    RRR       DFD      BDB      LLL       UBU
- FUF    RRR       DFD      BDB      LLL       UBU
-```
+| row | UP | RIGHT | FRONT | DOWN | LEFT | BACK |
+|-----|-----|-------|-------|------|------|------|
+| 1 | FUF | RRR | DFD | BDB | LLL | UBU |
+| 2 | FUF | RRR | DFD | BDB | LLL | UBU |
+| 3 | FUF | RRR | DFD | BDB | LLL | UBU |
 
 (white stickers are now called F because white is the color of the FRONT center, blue is called U, and so on). The solver
 therefore always sees centers U, R, F, D, L, B and solves the cube *as it is held now*; the moves it answers (`R`, `U2`, ...)
@@ -335,6 +385,22 @@ are about positions, so they apply as they are. Test: 25 random scrambles with m
   Colors are never re-uploaded: a cubie that moved is the same buffer with a different matrix.
 - So the GPU does not know there is a "state". It only gets, for every cubie, `projection * view * layer_rotation * translate(position)
   * orientation`.
+
+Who writes the state and who reads it, in one frame loop:
+
+```mermaid
+flowchart TD
+    keys["key_callback<br/>x y z + numpad, Enter, Space"] --> queue["pending_moves<br/>queue of Move"]
+    queue --> anim["Turn_Animation<br/>one move, progress 0 to 1"]
+    anim -- "while it turns" --> draw["Cube::draw<br/>layer_rotation on the 9 cubies"]
+    anim -- "progress reaches 1" --> apply["Cube::apply<br/>position + orientation of the 9 cubies"]
+    apply --> state[("state<br/>26 cubies: x, y, z + orientation")]
+    state --> draw
+    state --> facelets["Cube::to_facelets<br/>54 letters"]
+    facelets --> solver["ckociemba solution()"]
+    solver -- "text of face letters" --> parse["parse_sequence<br/>letters to Move"]
+    parse --> queue
+```
 
 Cost of the operations (26 cubies, so everything is tiny):
 
@@ -393,9 +459,14 @@ Each cubie has one `Mat4 model`; a move multiplies it by the rotation. Position 
 The position is the **index**, not a field. A move builds the new grid: `new_grid[turn * p] = grid[p]`
 (the 4 corners and 4 edges of the layer go round in 4-cycles; the center of the layer stays).
 
-```
-  corners of x = 1, xpc:  (1,1,1) -> (1,1,-1) -> (1,-1,-1) -> (1,-1,1) -> (1,1,1)
-  edges   of x = 1, xpc:  (1,1,0) -> (1,0,-1) -> (1,-1,0) -> (1,0,1) -> (1,1,0)
+```mermaid
+flowchart LR
+    subgraph corners["corners of x = 1, xpc"]
+        c1["(1, 1, 1)"] --> c2["(1, 1, -1)"] --> c3["(1, -1, -1)"] --> c4["(1, -1, 1)"] --> c1
+    end
+    subgraph edges["edges of x = 1, xpc"]
+        e1["(1, 1, 0)"] --> e2["(1, 0, -1)"] --> e3["(1, -1, 0)"] --> e4["(1, 0, 1)"] --> e1
+    end
 ```
 
 - (+) `cubie_at(x, y, z)` is one array access. Position has a single source of truth (the index).
