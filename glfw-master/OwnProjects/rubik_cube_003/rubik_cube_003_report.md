@@ -11,6 +11,9 @@ The question this document answers:
 
 Everything below was checked against the real code (section 9 says how).
 
+> The ckociemba solver is **not** in this project. The version that has it (Enter solves the cube) is
+> [`rubik_cube_004_raw`](../rubik_cube_004_raw/rubik_cube_004_raw_report.md); its report keeps the solver sections.
+
 ---
 
 ## 1. The short answer
@@ -23,7 +26,7 @@ Everything below was checked against the real code (section 9 says how).
 - When somebody asks "what color looks UP at position (1, 1, 0)?", the program (1) finds the cubie that is at that
   position and (2) asks its orientation **which of the cubie's own faces points UP now**. The sticker on that own face is
   the answer (`Cubie::sticker_looking`).
-- The drawing uses the same two things, so what you see and what the solver is told cannot disagree.
+- The drawing uses the same two things, so what you see and what the data says cannot disagree.
 
 ```mermaid
 flowchart LR
@@ -72,8 +75,6 @@ classDiagram
         +apply(move)
         +reset()
         +cubie_at(x, y, z) Cubie
-        +to_facelets() string
-        +is_solved() bool
         +draw(...)
     }
     class Cubie {
@@ -325,55 +326,15 @@ and it answers RIGHT red, **UP green**, **BACK white**. That is the R move: the 
 
 A center has one sticker, and when its own face turns, its orientation changes but the sticker keeps looking the same way. So
 a cubie being "not turned" (identity orientation) is **not** the test for a solved cube, and neither is "every cubie at home":
-middle-layer moves carry the centers around and the cube is still solved if each face has one color. `Cube::is_solved()` tests
-exactly that, with the 54 letters.
+middle-layer moves carry the centers around, and the cube is still solved if each face has one color, whichever color that is.
 
 ---
 
-## 6. From the state to the 54 letters (the solver)
+## 6. The 54 letters and the solver: not in this project
 
-### 6.1 `Cube::to_facelets`
-
-The solver wants 54 letters in the order **U R F D L B**, nine per face, row by row as in ckociemba's picture. For each
-(face, row, col) the program needs the cubie at one position and then asks it `sticker_looking(face)`, exactly as in section 5:
-
-| face | position of sticker (row, col) |
-|------|--------------------------------|
-| UP | ( -1+col, 1, -1+row ) |
-| RIGHT | ( 1, 1-row, 1-col ) |
-| FRONT | ( -1+col, 1-row, 1 ) |
-| DOWN | ( -1+col, -1, 1-row ) |
-| LEFT | ( -1, 1-row, -1+col ) |
-| BACK | ( 1-col, 1-row, -1 ) |
-
-### 6.2 The letter is "the face whose center has this color"
-
-A color is turned into a letter by comparing it with the **current** centers. Reason: `M`, `E` and `S` move the centers. After
-one `xmcc` (M) the UP center is blue, the FRONT center white, the DOWN center green and the BACK center yellow, and the 54 letters are
-
-| row | UP | RIGHT | FRONT | DOWN | LEFT | BACK |
-|-----|-----|-------|-------|------|------|------|
-| 1 | FUF | RRR | DFD | BDB | LLL | UBU |
-| 2 | FUF | RRR | DFD | BDB | LLL | UBU |
-| 3 | FUF | RRR | DFD | BDB | LLL | UBU |
-
-(white stickers are now called F because white is the color of the FRONT center, blue is called U, and so on). The solver
-therefore always sees centers U, R, F, D, L, B and solves the cube *as it is held now*; the moves it answers (`R`, `U2`, ...)
-are about positions, so they apply as they are. Test: 25 random scrambles with middle layers, solved 25 of 25.
-
-### 6.3 Letters back to moves (`move_of_face_letter`)
-
-| letter | move | reason |
-|--------|------|--------|
-| `R` | x, positive, clockwise | R is seen from +X, so clockwise there is clockwise here |
-| `U` | y, positive, clockwise | seen from +Y |
-| `F` | z, positive, clockwise | seen from +Z |
-| `L` | x, negative, **counter**-clockwise | L is seen from -X; clockwise from there is counter-clockwise from +X |
-| `D` | y, negative, **counter**-clockwise | same reason |
-| `B` | z, negative, **counter**-clockwise | same reason |
-
-`M`, `E`, `S` are not in this table: the solver never writes them. The key table of the group reaches them directly
-(`xmcc` = M, `ymcc` = E, `zmc` = S).
+This project stops at the movement of the layers. Turning the state into the 54 letters that ckociemba reads (`Cube::to_facelets`),
+naming each color by the current center, and turning the answer back into moves are in `rubik_cube_004_raw`; section 6 of its report
+explains them.
 
 ---
 
@@ -390,16 +351,12 @@ Who writes the state and who reads it, in one frame loop:
 
 ```mermaid
 flowchart TD
-    keys["key_callback<br/>x y z + numpad, Enter, Space"] --> queue["pending_moves<br/>queue of Move"]
+    keys["key_callback<br/>x y z + numpad, Space"] --> queue["pending_moves<br/>queue of Move"]
     queue --> anim["Turn_Animation<br/>one move, progress 0 to 1"]
     anim -- "while it turns" --> draw["Cube::draw<br/>layer_rotation on the 9 cubies"]
     anim -- "progress reaches 1" --> apply["Cube::apply<br/>position + orientation of the 9 cubies"]
     apply --> state[("state<br/>26 cubies: x, y, z + orientation")]
     state --> draw
-    state --> facelets["Cube::to_facelets<br/>54 letters"]
-    facelets --> solver["ckociemba solution()"]
-    solver -- "text of face letters" --> parse["parse_sequence<br/>letters to Move"]
-    parse --> queue
 ```
 
 Cost of the operations (26 cubies, so everything is tiny):
@@ -408,7 +365,6 @@ Cost of the operations (26 cubies, so everything is tiny):
 |-----------|------|
 | `apply` a move | 26 coordinate tests, 9 pose updates |
 | `cubie_at` | up to 26 comparisons (linear search) |
-| `to_facelets` | 54 x (search + 3 dot products) + 54 x 6 color comparisons, a few thousand operations |
 | draw | 52 draw calls |
 
 ---
@@ -420,7 +376,7 @@ Cost of the operations (26 cubies, so everything is tiny):
 1. apply a move (and keep exact),
 2. give the drawing a pose for every cubie (or a quad for every sticker),
 3. animate one layer while the data stays still,
-4. answer "which color at (face, row, col)" for the solver and for printing,
+4. answer "which color looks at (face, row, col)" (for printing, for tests, later for a solver),
 5. reset,
 6. be explainable in a presentation.
 
@@ -509,7 +465,7 @@ Every move is a list of cycles of indices; applying it permutes colors.
 - (+) The simplest to print and to give to the solver; no graphics math at all; very fast.
 - (-) The tables are long and are where the bugs live. 18 outer moves and 9 middle ones; the middle ones cannot be borrowed from a solver library.
 - (-) No cubie identity: to animate a layer you need a mapping from facelet to cubie to mesh, i.e. you rebuild A.
-- Verdict: good as an *export* (and that is what `to_facelets` produces), poor as the state of a program that must animate.
+- Verdict: good as an *export* (it is what a solver reads, and what `rubik_cube_004_raw` produces), poor as the state of a program that must animate.
 
 ### H. The solver's representation: 8 corners and 12 edges (position + twist 0..2 / flip 0..1)
 
@@ -517,7 +473,7 @@ Every move is a list of cycles of indices; applying it permutes colors.
 - (-) **Centers do not exist in it.** It cannot represent `M`, `E`, `S`: they would be written as a whole-cube turn plus two outer turns
   (`M = x' R L'`, these three turn about the same axis so they commute) and the whole-cube turn must then be tracked next to the state.
 - (-) Colors come from lookup tables; the hardest to explain.
-- Verdict: convert to it at the boundary (the solver already does) and do not store it.
+- Verdict: convert to it at the boundary (a solver does) and do not store it.
 
 ### I. A scene graph with a pivot (parents and children)
 
@@ -554,22 +510,21 @@ A move rewires about 20 `next` pointers.
 
 ### 8.3 Recommendation
 
-Keep **A**. It is the only one where the structure that is drawn, animated, tested and sent to the solver is the same one.
+Keep **A**. It is the only one where the structure that is drawn, animated, and tested is the same one (and the one that is converted when a solver is added).
 Two cheap improvements, none needed today:
 
 1. If a lookup ever matters, add a `grid` of **indices** next to the vector (alternative D) and update it inside `apply`. Keep one
    owner of the position, do not let `x, y, z` and `grid` both be writable.
 2. Give each color an integer id (0..5, "which face's center it matched at home") instead of comparing `Vec3` values for equality.
-   Today `to_facelets` relies on the six face colors and `PLASTIC` being different RGB values, which holds because they are the same
-   constants copied around, but a change of palette that makes two of them equal would break it without a warning.
+   The version with the solver (`rubik_cube_004_raw`) compares colors, so it relies on the six face colors and `PLASTIC` being different
+   RGB values. That holds because they are the same constants copied around, but a change of palette that makes two of them equal would
+   break it without a warning. This project never compares colors.
 
 ### 8.4 Known weak points of A (so nobody is surprised)
 
 - **Illegal states are representable** (twist one corner by editing `orientation`). Only `apply` and `reset` change the data, so the
-  program cannot reach one; and if one were reached, the solver returns `NULL` and `solve()` answers "no solution" (tested: a
-  corner twisted in place).
-- `cubie_at` returns `nullptr` if a position is empty. A move only permutes the 26 positions, so it never is; `to_facelets`
-  relies on that and does not check.
+  program cannot reach one.
+- `cubie_at` returns `nullptr` if a position is empty. A move only permutes the 26 positions, so it never is, and callers do not check.
 - The model is a 3x3x3 centered at the origin on purpose (the brief). `{-1, 0, 1}` does not extend to other sizes.
 
 ---
@@ -581,18 +536,17 @@ A test program (not in the repo) included `main.cpp`, opened a hidden window and
 | check | result |
 |-------|--------|
 | the 18 (axis key, numpad key) pairs queue the move of their name (`xncc` ... `zpc`) | 18 of 18 |
-| absolute anchors derived by hand from the glossary: `xpc` (R), `ypc` (U), `zpc` (F), `xncc` (L), `xmcc` (M) on the solved cube give the known 54 letters | 5 of 5 |
+| absolute anchors derived by hand from the glossary: `xpc` (R), `ypc` (U), `zpc` (F), `xncc` (L), `xmcc` (M) on the solved cube give the known 54 letters (the test program computes them itself from `cubie_at` and `sticker_looking`) | 5 of 5 |
 | `xpc xmc xnc`, `ypc ymc ync`, `zpc zmc znc` (whole-cube turns): still solved, centers moved to where the glossary says | 3 of 3 |
 | move then inverse = solved; four times = solved; `(R U R' U')^6` and `(R U)^105` = solved | pass |
 | **independent sticker model** (alternative F) vs the cubie model: 400 random sequences, 8,411 moves, compared after every move | identical |
 | 50,000 random moves: all orientation entries exactly 0, 1 or -1, all 26 positions occupied | pass |
 | no visible jump when a move is committed (7 moves, middle and negative layers included) | 0 pixels differ |
 | the camera aims at the center (it projects to (0.007, 0.000) in screen units) and all 8 outer corners are on screen | pass |
-| solver: 25 random scrambles with middle layers solved by applying its moves | 25 of 25 |
-| solver: a corner twisted in place (an illegal state) gives "no solution", no crash; `parse_sequence` reads `R U2 F' D L' B2` as `xpc ypc ypc zpcc yncc xnc zncc zncc` | pass |
-| Enter on a scrambled cube animates the solution; Enter on a solved cube says so and queues nothing; Enter during a turn waits | pass |
+| Space and 0 reset the cube, also in the middle of an animation; keys pressed during a turn are queued and run in order | pass |
+| Enter does nothing (there is no solver) | pass |
 
-50 of 50 checks. Run on Windows 11 with the portable MinGW of the repository. The real `.exe` starts and sets its title; I could not
+39 of 39 checks. Run on Windows 11 with the portable MinGW of the repository. The real `.exe` starts and shows its fixed title (the list of keys); I could not
 send real key presses to its window from the tool, so the keys are tested by calling the same `key_callback` GLFW calls.
 
 ---
@@ -607,6 +561,6 @@ The group's key table left these open. Each is one line in `main.cpp`, so changi
 | the `z` rows of the table | they follow `x` and `y`: `zncc` = B, `zmcc` = S', `zpcc` = F', `znc` = B', `zmc` = S, `zpc` = F | the table had "..." there |
 | "lock x axis" | pressing `x`, `y` or `z` locks that axis **until another is pressed**; it does not need to be held | holding also works |
 | animation | linear, 0.35 s per quarter turn, no easing | the structure is Q-005 option B (flat cubies + layer rotation). The handout had `smoothstep`; one function less to read, one line to add back |
-| Enter on a solved cube | says "already solved" | the handout meant to, but the solver returns a non-empty sequence of net zero |
+| window title | fixed text, the list of keys; it no longer shows the locked axis or the last action | asked for; the locked axis is now only visible by what the numpad keys do |
 | colors | `colors::red, orange, white, yellow, green, blue` from `my_lib`; plastic `dark_grey` | `CLAUDE.md`: colors through `colors::name` |
 | the glossary | `docs/rubik/GLOSSARY.md` on `main` is older than the one pasted in the request (no slice moves, no whole-cube turns). I did not touch it | not my file to change |

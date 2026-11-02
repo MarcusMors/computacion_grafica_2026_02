@@ -13,7 +13,7 @@
 //   x  y  z            lock an axis. It stays locked until you press another one.
 //   numpad 1 2 3       turn a layer of the locked axis COUNTER-CLOCKWISE: negative layer, middle layer, positive layer
 //   numpad 7 8 9       turn a layer of the locked axis CLOCKWISE:         negative layer, middle layer, positive layer
-//   Enter              solve the cube (ckociemba)           Space or 0   back to the solved state
+//   Space or 0         back to the solved state
 //   W A S D  Shift  Ctrl  arrows      fly the camera (my_lib's Camera)       Esc   quit
 //
 // "Clockwise" and "counter-clockwise" are seen from the positive end of the axis, looking towards the center. That is
@@ -23,8 +23,8 @@
 // An action is named axis + layer + direction:  xncc = "axis x, negative layer (x = -1), counter-clockwise".
 //   n = negative layer (coordinate -1)   m = middle layer (coordinate 0)   p = positive layer (coordinate +1)
 //   cc = counter-clockwise               c = clockwise
-// The same actions in the standard notation of the glossary (needed only to talk to the solver and to compare with
-// other cubes). The group's table has no z rows; they follow the pattern of x and y.
+// The same actions in the standard notation of the glossary (to compare with other cubes). The group's table has no
+// z rows; they follow the pattern of x and y.
 //
 //   xncc = L    xmcc = M    xpcc = R'        yncc = D    ymcc = E    ypcc = U'        zncc = B    zmcc = S'   zpcc = F'
 //   xnc  = L'   xmc  = M'   xpc  = R         ync  = D'   ymc  = E'   ypc  = U         znc  = B'   zmc  = S    zpc  = F
@@ -38,27 +38,11 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <deque>
 #include <iostream>
 #include <memory>
 #include <optional>
-#include <sstream>
-#include <string>
 #include <vector>
-
-// The solver is optional. We do not #include its "search.h" because MinGW has another, POSIX <search.h> that does
-// not declare solution(). CMake defines RUBIK_WITH_SOLVER=1 when glfw-master/deps/ckociemba exists (see CMakeLists.txt).
-#ifndef RUBIK_WITH_SOLVER
-#define RUBIK_WITH_SOLVER 0
-#endif
-
-#if RUBIK_WITH_SOLVER
-extern "C" {
-// Same signature as ckociemba/include/search.h.
-char *solution(char *facelets, int maxDepth, long timeOut, int useSeparator, const char *cache_dir);
-}
-#endif
 
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -109,24 +93,6 @@ struct Move
   int layer = MIDDLE; // NEGATIVE, MIDDLE or POSITIVE: which of the 3 layers along that axis turns
   Direction direction = Direction::COUNTER_CLOCKWISE;
 };
-
-Move inverse(Move move)
-{
-  move.direction = (move.direction == Direction::CLOCKWISE) ? Direction::COUNTER_CLOCKWISE : Direction::CLOCKWISE;
-  return move;
-}
-
-char axis_letter(Axis axis) { return (axis == Axis::X) ? 'x' : (axis == Axis::Y) ? 'y' : 'z'; }
-
-// The name of the action in the key table: "xncc", "ymc", "zpcc"...
-std::string action_name(const Move &move)
-{
-  std::string name;
-  name += axis_letter(move.axis);
-  name += (move.layer == NEGATIVE) ? 'n' : (move.layer == MIDDLE) ? 'm' : 'p';
-  name += (move.direction == Direction::CLOCKWISE) ? "c" : "cc";
-  return name;
-}
 
 // The angle of a quarter turn, in radians. Counter-clockwise is positive (right-hand rule, see Mat4.hpp).
 float quarter_angle(Direction direction)
@@ -381,137 +347,10 @@ public:
     return nullptr;
   }
 
-  // The 54 stickers as text, in the order ckociemba wants:  U1..U9 R1..R9 F1..F9 D1..D9 L1..L9 B1..B9.
-  // The letter of a sticker is the face whose CENTER has the same color. Middle-layer moves carry the centers
-  // around, so naming the colors by the current centers makes the solver always see centers U, R, F, D, L, B.
-  std::string to_facelets() const
-  {
-    constexpr int ORDER[6] = { face::UP, face::RIGHT, face::FRONT, face::DOWN, face::LEFT, face::BACK };
-    constexpr char LETTER[6] = { 'U', 'R', 'F', 'D', 'L', 'B' };
-
-    Vec3 center_color[6];
-    for (int i = 0; i < 6; ++i) {
-      const int *n = NORMAL[ORDER[i]];// the center of a face is the cubie at position n itself
-      center_color[i] = cubie_at(n[0], n[1], n[2])->sticker_looking(ORDER[i]);
-    }
-
-    std::string facelets;
-    facelets.reserve(54);
-    for (int i = 0; i < 6; ++i) {
-      for (int row = 0; row < 3; ++row) {
-        for (int col = 0; col < 3; ++col) {
-          const auto [x, y, z] = facelet_position(ORDER[i], row, col);
-          const Vec3 color = cubie_at(x, y, z)->sticker_looking(ORDER[i]);
-
-          char letter = '?';
-          for (int j = 0; j < 6; ++j) {
-            if (color == center_color[j]) { letter = LETTER[j]; }
-          }
-          facelets.push_back(letter);
-        }
-      }
-    }
-    return facelets;
-  }
-
-  // The glossary's "solved state": every face shows one color (whichever face holds which color).
-  bool is_solved() const
-  {
-    const std::string facelets = to_facelets();
-    for (int block = 0; block < 6; ++block) {
-      for (int i = 1; i < 9; ++i) {
-        if (facelets[9 * block + i] != facelets[9 * block]) { return false; }
-      }
-    }
-    return true;
-  }
-
 private:
-  // The position (x, y, z) of the cubie that carries sticker number (row, col) of a face, seen from outside with
-  // the same orientation as the picture in ckociemba's documentation (row 0 is the top row of the face's picture;
-  // for UP the picture has BACK at its top; for DOWN it has FRONT at its top).
-  static std::array<int, 3> facelet_position(int world_face, int row, int col)
-  {
-    switch (world_face) {
-      case face::UP: return { -1 + col, 1, -1 + row };
-      case face::RIGHT: return { 1, 1 - row, 1 - col };
-      case face::FRONT: return { -1 + col, 1 - row, 1 };
-      case face::DOWN: return { -1 + col, -1, 1 - row };
-      case face::LEFT: return { -1, 1 - row, -1 + col };
-      default: return { 1 - col, 1 - row, -1 };// BACK
-    }
-  }
-
   // Pointers because Cubie owns GPU objects and is not copyable/movable; unique_ptr deletes them for us.
   std::vector<std::unique_ptr<Cubie>> cubies_;
 };
-
-
-// ---------------------------------------------------------------------------------------------------------------
-// The solver, and the standard notation it speaks.
-// ---------------------------------------------------------------------------------------------------------------
-
-// A face letter of the standard notation -> its move (a clockwise quarter turn as seen from outside that face).
-// The faces R, U, F are seen from the positive end of their axis, so for them clockwise is clockwise. The faces
-// L, D, B are seen from the NEGATIVE end, which reverses it: clockwise from there is counter-clockwise from the positive end.
-std::optional<Move> move_of_face_letter(char letter)
-{
-  switch (letter) {
-    case 'R': return Move{ Axis::X, POSITIVE, Direction::CLOCKWISE };
-    case 'L': return Move{ Axis::X, NEGATIVE, Direction::COUNTER_CLOCKWISE };
-    case 'U': return Move{ Axis::Y, POSITIVE, Direction::CLOCKWISE };
-    case 'D': return Move{ Axis::Y, NEGATIVE, Direction::COUNTER_CLOCKWISE };
-    case 'F': return Move{ Axis::Z, POSITIVE, Direction::CLOCKWISE };
-    case 'B': return Move{ Axis::Z, NEGATIVE, Direction::COUNTER_CLOCKWISE };
-    default: return std::nullopt;
-  }
-}
-
-// "R U2 F'" -> R, U, U, then F the other way round. The solver never writes M, E or S.
-std::deque<Move> parse_sequence(const char *text)
-{
-  std::deque<Move> moves;
-  std::istringstream in{ text ? text : "" };
-  std::string token;
-  while (in >> token) {
-    const std::optional<Move> move = move_of_face_letter(token[0]);
-    if (not move) { continue; }// anything that is not a face letter
-
-    const char amount = (token.size() > 1) ? token[1] : ' ';
-    if (amount == '\'') {
-      moves.push_back(inverse(*move));
-    } else {
-      moves.push_back(*move);
-      if (amount == '2') { moves.push_back(*move); }
-    }
-  }
-  return moves;
-}
-
-// The seam between our cube and ckociemba: our state -> 54 letters -> the solver -> text -> moves.
-std::deque<Move> solve(const Cube &cube)
-{
-  if (cube.is_solved()) {
-    std::cout << "The cube is already solved." << std::endl;
-    return {};
-  }
-
-#if RUBIK_WITH_SOLVER
-  std::string facelets = cube.to_facelets();
-  char *solution_text = solution(facelets.data(), 24, 1000, 0, "ckociemba_cache");
-  if (solution_text == nullptr) {
-    std::cout << "The solver found no solution (is the state a legal one?)." << std::endl;
-    return {};
-  }
-
-  std::deque<Move> moves = parse_sequence(solution_text);
-  std::free(solution_text);
-  return moves;
-#else
-  std::cout << "Solver not available: glfw-master/deps/ckociemba is missing." << std::endl;
-  return {};
-#endif
-}
 
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -526,10 +365,7 @@ Camera *camera_ptr;
 Turn_Animation animation;
 std::deque<Move> pending_moves; // moves waiting for their turn, oldest first
 std::optional<Axis> locked_axis;// set by the keys x, y, z
-std::string last_action;        // name of the action that was animated last, for the window title
 bool reset_requested = false;   // set by the key callback, consumed by update()
-bool solve_requested = false;
-bool title_changed = true;
 
 
 void init()
@@ -574,30 +410,15 @@ void init()
   glLineWidth(3.0f);
 }
 
-// Called once per frame: handles the requests of the keys, starts the next move, advances a running one and
-// makes it permanent when it ends.
+// handles requests of keys, starts next move, advances a running one and makes it permanent when it ends.
 void update(float dt)
 {
-  // Space / 0: cancel everything and go back to the solved state.
-  if (reset_requested) {
+  if (reset_requested) {  // Space / 0: cancel all and reset.
     reset_requested = false;
-    solve_requested = false;
     pending_moves.clear();
     animation.active = false;
     animation.progress = 0.0f;
     cube_ptr->reset();
-  }
-
-  // Enter: solve the cube as it is now. Waits until the cube is still, because the solver reads the data, and
-  // the data only changes when an animation ends.
-  if (solve_requested && not animation.active && pending_moves.empty()) {
-    solve_requested = false;
-    std::cout << "Solving (the first time it builds its tables, a second or so)..." << std::endl;
-    const std::deque<Move> solution_moves = solve(*cube_ptr);
-    if (not solution_moves.empty()) {
-      std::cout << "Solution: " << solution_moves.size() << " quarter turns." << std::endl;
-      pending_moves.insert(pending_moves.end(), solution_moves.begin(), solution_moves.end());
-    }
   }
 
   // Nothing is turning and a move is waiting: start it.
@@ -606,31 +427,16 @@ void update(float dt)
     animation.move = pending_moves.front();
     animation.progress = 0.0f;
     pending_moves.pop_front();
-    last_action = action_name(animation.move);
-    title_changed = true;
   }
 
   if (animation.active) {
     animation.progress += dt / animation.duration;
     if (animation.progress >= 1.0f) {
-      // The drawing is exact at the end of the animation (a full quarter turn), so changing the data now, in
-      // the same frame, makes no visible jump.
       cube_ptr->apply(animation.move);
       animation.active = false;
       animation.progress = 0.0f;
     }
   }
-}
-
-void update_title(GLFWwindow *window)
-{
-  std::string title = "Rubik's cube - locked axis: ";
-  title += locked_axis ? std::string(1, axis_letter(*locked_axis)) : "none (press x, y or z)";
-  title += " - last action: " + (last_action.empty() ? std::string("-") : last_action);
-  title += "    numpad 1 2 3 = counter-clockwise, 7 8 9 = clockwise (negative, middle, positive layer)";
-  title += "    Enter = solve, Space = reset";
-  glfwSetWindowTitle(window, title.c_str());
-  title_changed = false;
 }
 
 void display(GLFWwindow *window)
@@ -661,15 +467,12 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
     case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(window, GLFW_TRUE); return;
 
     // Lock an axis.
-    case GLFW_KEY_X: locked_axis = Axis::X; title_changed = true; return;
-    case GLFW_KEY_Y: locked_axis = Axis::Y; title_changed = true; return;
-    case GLFW_KEY_Z: locked_axis = Axis::Z; title_changed = true; return;
+    case GLFW_KEY_X: locked_axis = Axis::X; return;
+    case GLFW_KEY_Y: locked_axis = Axis::Y; return;
+    case GLFW_KEY_Z: locked_axis = Axis::Z; return;
 
     case GLFW_KEY_SPACE:
     case GLFW_KEY_0: reset_requested = true; return;
-
-    case GLFW_KEY_ENTER:
-    case GLFW_KEY_KP_ENTER: solve_requested = true; return;
 
     // The six numpad keys of the table. The row 1 2 3 turns counter-clockwise, the row 7 8 9 clockwise.
     // The columns 1 7, 2 8 and 3 9 are the negative, the middle and the positive layer.
@@ -698,9 +501,13 @@ int main()
   }
 
   request_opengl_version();       // 4.3 core profile
-  glfwWindowHint(GLFW_SAMPLES, 4);// 4x multisampling: smooth edges, as in the handout
+  glfwWindowHint(GLFW_SAMPLES, 4);// 4x multisampling: smooth edges
 
-  GLFWwindow *window = glfwCreateWindow({ .width = 900, .height = 900, .title = "Rubik's cube" });
+  // The title never changes: it is the list of keys.
+  GLFWwindow *window = glfwCreateWindow(
+    { .width = 900,
+      .height = 900,
+      .title = "numpad 1 2 3 = counter-clockwise, 7 8 9 = clockwise (negative, middle, positive layer) Space = reset" });
   if (window == nullptr) {
     std::cerr << "Failed to create window" << std::endl;
     glfwTerminate();
@@ -718,7 +525,7 @@ int main()
   glfwSwapInterval(1);// enable vsync
   std::cout << "x y z: lock an axis    numpad 1 2 3: counter-clockwise (negative, middle, positive layer)\n"
             << "                       numpad 7 8 9: clockwise         (negative, middle, positive layer)\n"
-            << "Enter: solve   Space or 0: reset   W A S D Shift Ctrl arrows: move the camera   Esc: quit" << std::endl;
+            << "Space or 0: reset   W A S D Shift Ctrl arrows: move the camera   Esc: quit" << std::endl;
 
   double previous_time = glfwGetTime();
 
@@ -730,7 +537,6 @@ int main()
 
     camera_ptr->process_keyboard(window, dt);
     update(dt);
-    if (title_changed) { update_title(window); }
     display(window);
 
     glfwPollEvents();// key_callback() is invoked from HERE
