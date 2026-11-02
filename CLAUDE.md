@@ -30,6 +30,12 @@ How the humans work together is explained in `docs/README.md`.
    `build:`).
 6. **Teaching first.** Prefer the obvious solution over the clever one. Comments explain *why*, in the same tone as the
    existing headers. Do not add features nobody asked for. If a change makes the library harder to read, ask first.
+7. **Diagrams are Mermaid, not ASCII art.** In Markdown documents draw every diagram or chart (flow, structure, states,
+   sequence, cycle) as a fenced `mermaid` block that renders in Obsidian and on GitHub: `flowchart`, `classDiagram`,
+   `sequenceDiagram` or `stateDiagram-v2`, no HTML, no newer diagram types. Use ASCII art only if the human explicitly
+   asks for it, or if Mermaid cannot show the thing and ASCII is clearly the better option (a 3D sketch, a bit or memory
+   layout). Tables, code and matrices written as numbers are not charts. A source-code comment cannot render Mermaid, so a
+   short sketch there is fine.
 
 ## Layout
 
