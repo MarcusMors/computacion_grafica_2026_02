@@ -87,8 +87,9 @@ constexpr int POSITIVE = 1;
 
 enum class Direction { COUNTER_CLOCKWISE, CLOCKWISE };// seen from the positive end of the axis (see the top of the file)
 
-struct Move
+class Move
 {
+public:
   Axis axis = Axis::X;// Axis::X, Axis::Y or Axis::Z (Mat4.hpp). The NEG_* values are not used.
   int layer = MIDDLE; // NEGATIVE, MIDDLE or POSITIVE: which of the 3 layers along that axis turns
   Direction direction = Direction::COUNTER_CLOCKWISE;
@@ -111,8 +112,9 @@ Mat4 quarter_turn(Axis axis, Direction direction)
 }
 
 // The turn animation of ONE move: 0 to 90 degrees over `duration` seconds, at constant speed.
-struct Turn_Animation
+class Turn_Animation
 {
+public:
   bool active = false;
   Move move;
   float progress = 0.0f; // 0 .. 1
@@ -137,7 +139,12 @@ struct Turn_Animation
 //   draw_elements(TRIANGLES, 36, 0)     the filled faces
 //   draw_elements(LINES,     48, 36)    the outline
 // ---------------------------------------------------------------------------------------------------------------
-struct Vertex { Vec3 pos; Vec3 color; };
+class Vertex
+{
+public:
+  Vec3 pos;
+  Vec3 color;
+};
 
 constexpr GLsizei TRIANGLE_INDEX_COUNT = 36;
 constexpr GLsizei EDGE_INDEX_COUNT = 48;

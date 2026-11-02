@@ -188,7 +188,7 @@ The three counter-clockwise quarter-turn matrices (clockwise is the transpose, w
 
 ### 4.1 Which cubies
 
-A move is `{ axis, layer, direction }` (`struct Move`). The layer is the coordinate: `NEGATIVE` = -1, `MIDDLE` = 0,
+A move is `{ axis, layer, direction }` (`class Move`). The layer is the coordinate: `NEGATIVE` = -1, `MIDDLE` = 0,
 `POSITIVE` = 1. The cubies of the layer are the ones with `cubie->coordinate(axis) == layer`: 9 cubies out of 26. (For
 `xpc`, "axis x, positive layer, clockwise", those are the cubies with `x == 1`.)
 
