@@ -22,6 +22,8 @@ add_subdirectory( rubik_cube_002 )
 add_subdirectory( rubik_cube_003_raw_messa )
 add_subdirectory( rubik_cube_003 )
 add_subdirectory( rubik_cube_004_raw )
+add_subdirectory( Project_14_basic_lighting_diffuse )
+add_subdirectory( Project_15_basic_lighting_specular )
 
 
 #add_subdirectory( Rasterization_visualization )
