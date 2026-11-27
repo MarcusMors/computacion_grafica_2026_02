@@ -4,10 +4,13 @@
 //   2  hw0_2_lighting_basic_shapes         THIS ONE: the same scene, every object a Shape of Basic_Shapes.hpp
 //   3  hw0_3_lighting_basic_shapes_teapot  the same, and the teapot lit by the pillars too
 //
-// THE LIGHT: each pillar carries a lamp of its own color on top (red, green, blue, yellow), and the four lamps stay
-// there (they do not move). They light the floor and the pillars. The teapot keeps the light hw0 gives it: hw0's
-// orange directional light (light 0) and blue point light (light 1), and nothing else. That is the illumination
-// variation 3 fixes: here the teapot ignores the four lamps that are right next to it.
+// THE LIGHT: the four pillars ARE the lights. Each one is a box lamp: a point light of the pillar's color (red, green,
+// blue, yellow) sits inside it, at its middle, and the box around it is drawn unlit, in that color, so it glows. The
+// four lamps do not move. They light the floor. The teapot keeps the light hw0 gives it: hw0's orange directional
+// light (light 0) and blue point light (light 1), and nothing else. That is the illumination variation 3 fixes: here
+// the teapot ignores the four lamps that are right next to it.
+// (Nothing in this lighting model casts shadows, so the light inside a box goes through its walls: the box is only
+// the visible body of the lamp.)
 //
 // The teapot and the wood are files of the course's hw0-glfw (not ours, so not copied here). They are looked for next
 // to the program (bin/models, bin/textures: hw0-glfw's CMake copies them there) and in ../hw0-glfw/.
@@ -48,7 +51,7 @@ constexpr float PILLAR_WIDTH = 0.2f; // hw0: wd = 0.1 on each side
 constexpr float PILLAR_HEIGHT = 0.5f;// hw0: ht
 constexpr Vec3 PILLAR_PLACE[4] = { { -0.4f, -0.4f, 0.0f }, { 0.4f, -0.4f, 0.0f }, { 0.4f, 0.4f, 0.0f }, { -0.4f, 0.4f, 0.0f } };
 constexpr Vec3 PILLAR_COLOR[4] = { colors::red, colors::lime, colors::blue, colors::yellow };// hw0's _cubecol
-constexpr float LAMP_HEIGHT = PILLAR_HEIGHT + 0.06f;// the lamp floats a little above the top of its pillar
+constexpr float LAMP_HEIGHT = PILLAR_HEIGHT / 2.0f;// the light is INSIDE its pillar, at its middle
 
 // The lights. Their numbers are their places in lighting.lights.
 constexpr int RED_LAMP = 0;
@@ -58,12 +61,12 @@ constexpr int YELLOW_LAMP = 3;
 constexpr int HW0_LIGHT_0 = 4;// hw0's directional light (light0dirn, light0color)
 constexpr int HW0_LIGHT_1 = 5;// hw0's point light (light1posn, light1color)
 
-// The lamp on top of pillar `i`: a bulb of the pillar's color that fades with the distance (1 / (1 + 2 d^2): half its
-// light at 0.7, the distance from a pillar to the middle of the floor).
+// The light inside pillar `i`, at its middle: a bulb of the pillar's color that fades with the distance
+// (1 / (1 + 2 d^2): a little more than half its light at 0.62, the distance from a lamp to the middle of the floor).
 Light pillar_lamp(int i)
 {
   return Light{ .position = PILLAR_PLACE[i] + Vec3{ 0.0f, 0.0f, LAMP_HEIGHT }, .color = PILLAR_COLOR[i],
-                .intensity = 1.0f, .quadratic_attenuation = 2.0f };
+                .intensity = 2.0f, .quadratic_attenuation = 2.0f };// twice as bright: from the middle of its box the light reaches the floor low
 }
 
 Lighting lighting{
@@ -77,7 +80,7 @@ Lighting lighting{
   },
 };
 
-// Only the four lamps of the pillars (the floor and the pillars).
+// Only the four lamps of the pillars (the floor, and a pillar whose lamp is switched off).
 Receives only_the_pillar_lamps()
 {
   Receives receives = Receives::everything();
@@ -132,7 +135,6 @@ Lit_Programs *programs_ptr;
 Texture *wood_ptr;
 Shape *floor_ptr;
 Shape *pillar_ptrs[4];
-Shape *lamp_marker_ptrs[4];
 Shape *teapot_ptr;
 
 float eye_distance = 2.0f;  // hw0: eyeloc. The eye is at (0, -eye_distance, eye_distance)
@@ -168,10 +170,6 @@ void init()
     pillar_ptrs[i] = new Shape{ cube({ .x_length = PILLAR_WIDTH, .y_length = PILLAR_WIDTH, .z_length = PILLAR_HEIGHT,
                                        .colors = PILLAR_COLOR[i], .border_width = 1.0f }) };
     pillar_ptrs[i]->receives = only_the_pillar_lamps();
-
-    lamp_marker_ptrs[i] = new Shape{ sphere({ .radius = 0.025f, .sectors = 12, .stacks = 6, .colors = PILLAR_COLOR[i] }) };
-    lamp_marker_ptrs[i]->lit = false;// nothing lights a lamp
-    lamp_marker_ptrs[i]->show_border = false;
   }
 
   // The teapot: hw0's file, read by load_obj() into a triangle mesh with the file's normals. hw0 lights it with
@@ -221,10 +219,11 @@ void display(GLFWwindow *window)
   floor_ptr->draw(program, view_projection, Mat4::identity());
 
   for (int i = 0; i < 4; ++i) {
+    // A pillar is the body of its lamp: while the lamp is on it glows, unlit, in its plain color (nothing lights a
+    // lamp). Switched off (keys 1..4), it is an ordinary box, lit by the other lamps.
+    pillar_ptrs[i]->lit = lighting_on && not lighting.lights[i].on;
     // cube() is centered on its origin; hw0's pillar stands on the floor: lift it half its height.
-    pillar_ptrs[i]->lit = lighting_on;
     pillar_ptrs[i]->draw(program, view_projection, mat4_translate(PILLAR_PLACE[i] + Vec3{ 0.0f, 0.0f, PILLAR_HEIGHT / 2.0f }));
-    if (lighting.lights[i].on) { lamp_marker_ptrs[i]->draw(program, view_projection, mat4_translate(lighting.lights[i].position)); }
   }
 
   // hw0's teapot transforms, read right to left: scale it, stand it up (the file has y up, this world z up), turn it
@@ -339,10 +338,7 @@ int main()
   }
 
   delete teapot_ptr;
-  for (int i = 0; i < 4; ++i) {
-    delete lamp_marker_ptrs[i];
-    delete pillar_ptrs[i];
-  }
+  for (Shape *pillar : pillar_ptrs) { delete pillar; }
   delete floor_ptr;
   delete wood_ptr;
   delete programs_ptr;

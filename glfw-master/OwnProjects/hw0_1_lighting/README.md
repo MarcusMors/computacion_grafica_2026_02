@@ -6,32 +6,34 @@ lighting of lecture 7, in three variations. **This folder is variation 1.**
 | | project | what it adds |
 |-|---------|--------------|
 | 1 | `hw0_1_lighting` | my_lib (`Program`, `Vertex_Array`, `Mat4`, `Texture`) and the lighting (`Lighting.hpp`, `Shading.hpp`). The geometry is hw0's numbers, written by hand. |
-| 2 | `hw0_2_lighting_basic_shapes` | the same scene, every object a `Shape` of `Basic_Shapes.hpp`: `square_2d` floor, `cube` pillars, `load_obj` teapot, `sphere` lamps |
+| 2 | `hw0_2_lighting_basic_shapes` | the same scene, every object a `Shape` of `Basic_Shapes.hpp`: `square_2d` floor, `cube` pillars, `load_obj` teapot |
 | 3 | `hw0_3_lighting_basic_shapes_teapot` | variation 2, with the illumination of the teapot fixed |
 
-## The light: four lamp pillars
+## The light: the four pillars are the lamps
 
-hw0 lights only the teapot. Its floor and its pillars are plain colors. Here **each pillar carries a lamp of its own
-color** (red, green, blue, yellow) a little above its top. The four lamps are fixed in place, fade with the distance
-(`1 / (1 + 2 d²)`), and light the floor and the pillars, with the same formula and the same shaders as every
-standardized project.
+hw0 lights only the teapot. Its floor and its pillars are plain colors. Here **the four pillars are the lights**: each
+one is a box lamp. A point light of the pillar's color (red, green, blue, yellow) sits inside it, at its middle, and the
+box around it is drawn unlit in that color, so it glows (`pillar.lit = false`: nothing lights a lamp). The lamps are
+fixed in place, fade with the distance (`1 / (1 + 2 d²)`, intensity 2) and light the floor, with the same formula and
+the same shaders as every standardized project.
+
+Nothing in this lighting model casts shadows, so the light goes through the walls of its own box: the box is only the
+visible body of the lamp. Switch a lamp off (`1` ... `4`) and its pillar becomes an ordinary box, lit by the other three.
 
 ```mermaid
 flowchart LR
-  LAMPS["4 lamps: red, green, blue, yellow (fixed, on the pillars)"]
+  LAMPS["4 box lamps: the pillars, red, green, blue, yellow (fixed)"]
   HW0["hw0's 2 lights: orange sun from +x, blue bulb at (0, -0.5, 0)"]
   FLOOR["floor (wood)"]
-  PILLARS["pillars"]
   TEAPOT["teapot"]
   LAMPS --> FLOOR
-  LAMPS --> PILLARS
   HW0 -->|"variations 1 and 2"| TEAPOT
   LAMPS -->|"variation 3: the fix"| TEAPOT
 ```
 
 **The teapot's illumination, and its fix.** In hw0 the teapot has two lights of its own, written inside `display()`
 for the teapot alone: an orange directional light and a blue point light. Variations 1 and 2 keep them, with
-`Receives` (the floor and the pillars receive only the lamps; the teapot only hw0's two lights). So the teapot ignores
+`Receives` (the floor receives only the four lamps; the teapot only hw0's two lights). So the teapot ignores
 the four lamps right next to it: the floor around it turns red and green, and the teapot stays orange and blue.
 Variation 3 removes hw0's two lights and leaves the teapot's `Receives` at its default (everything). Every object is now
 lit by the same four lamps, in the same world coordinates. Press `p` and the teapot slides past the pillars, taking each
@@ -47,7 +49,7 @@ position goes to the shader (`lighting.send_to(program, eye)`).
 |-----|------|
 | glm, `initshaders`, raw `glGen*` / `glBufferData` | `Mat4.hpp`, `Program`, `Vertex_Array` / `Buffer` / `Index_Buffer` |
 | the PPM reader in `geometry3.h` | `Texture` (stb_image reads PPM) |
-| a cube of 8 corners, unlit | 24 corners, one normal per face: a corner of a box belongs to 3 faces that look 3 ways, and a vertex holds one normal |
+| a cube of 8 corners, a plain color | a box lamp: unlit while its light is on. It still has 24 corners with one normal per face, because it is lit like any box when its lamp is off (a corner of a box belongs to 3 faces that look 3 ways, and a vertex holds one normal) |
 | the animation adds a fixed amount per **frame** | per **second** (`dt`): 0.15 units and 15 degrees per second, the same speed on any computer |
 | `mousedrag()` was never connected | left drag zooms, right click resets |
 | `o` saves a screenshot | not ported (it needed `stb_image_write.h`) |

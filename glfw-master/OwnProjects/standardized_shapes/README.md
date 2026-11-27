@@ -323,7 +323,7 @@ Built and run with each project's own `CMakeLists.txt`. The screenshots were tak
   `Lighting.hpp` gives the same image as the old one.
 - **`standardized_moises_splits_the_ocean`:** the sea opens with Space, the halo lights the sand, and the cube on the
   beach turns.
-- **The three `hw0_*`:** the same scene in each. Variations 1 and 2 look the same except for the lamp markers and the
-  border lines of the pillars, so `load_obj()` + `Shape` give the same result as the code written by hand.
+- **The three `hw0_*`:** the same scene in each. Variations 1 and 2 look the same except for the border lines of the
+  pillars, so `load_obj()` + `Shape` give the same result as the code written by hand.
 
 `clang-format` was not run (it is not installed on this machine); the code follows `.clang-format` by hand.
