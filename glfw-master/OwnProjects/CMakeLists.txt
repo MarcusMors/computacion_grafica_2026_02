@@ -28,3 +28,11 @@ add_subdirectory( Project_15_basic_lighting_specular )
 
 #add_subdirectory( Rasterization_visualization )
 #add_subdirectory ( hw0-glfw )
+
+# The standardized library (standardized_shapes/my_lib) and the projects built on it
+add_subdirectory( standardized_shapes )
+add_subdirectory( standardized_rubik_cube )
+add_subdirectory( standardized_moises_splits_the_ocean )
+add_subdirectory( hw0_1_lighting )
+add_subdirectory( hw0_2_lighting_basic_shapes )
+add_subdirectory( hw0_3_lighting_basic_shapes_teapot )
